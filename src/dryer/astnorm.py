@@ -213,10 +213,6 @@ _DART_MEMBERS = {
 }
 
 
-def _dart_called(node) -> bool:
-    """Dart calls are flat: the name, then a `selector` holding the arguments."""
-
-
 def _dart_holder(node):
     """The node whose next sibling holds the arguments: `.name` sits in a
     `selector`, except after `super` and in a cascade."""
