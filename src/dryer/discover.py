@@ -21,6 +21,7 @@ EXTENSIONS = {
     ".cts": "typescript",
     ".rs": "rust",
     ".py": "python",
+    ".dart": "dart",
     ".swift": "swift",
 }
 
@@ -42,13 +43,17 @@ SKIP_DIRS = {
     "testdata",
     "__pycache__",
     ".clj-kondo",
+    ".dart_tool",
 }
 
 TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "Tests"}
+# Dart tests only: a Go or Python folder with these names is still source.
+DART_TEST_DIRS = {"integration_test", "test_driver"}
 
 # One suffix list. Swift packages name XCTest files *Tests.swift.
 _TEST_SUFFIXES = (
     "_test.go",
+    "_test.dart",
     "_test.clj",
     "_test.cljc",
     "_test.cljs",
@@ -66,13 +71,32 @@ _TEST_SUFFIXES = (
     "Tests.swift",
 )
 
+# Dart code generators write files that are still sources to the analyzer.
+DART_GENERATED_SUFFIXES = (
+    ".g.dart",
+    ".freezed.dart",
+    ".mocks.dart",
+    ".gr.dart",
+    ".config.dart",
+    ".pb.dart",
+    ".pbenum.dart",
+    ".pbjson.dart",
+    ".pbserver.dart",
+)
+
 
 def language_of(path: str | Path) -> str | None:
     file_path = Path(path)
     name = file_path.name
-    if name.endswith(".d.ts"):
+    if name.endswith(".d.ts") or name.endswith(DART_GENERATED_SUFFIXES):
         return None
     return EXTENSIONS.get(file_path.suffix)
+
+
+def _test_dirs(file_path: Path) -> set[str]:
+    if file_path.suffix == ".dart":
+        return TEST_DIRS | DART_TEST_DIRS
+    return TEST_DIRS
 
 
 def is_test_file(path: str | Path) -> bool:
@@ -82,7 +106,7 @@ def is_test_file(path: str | Path) -> bool:
         return True
     if name.startswith("test_") and name.endswith(".py"):
         return True
-    return any(part in TEST_DIRS for part in file_path.parts)
+    return any(part in _test_dirs(file_path) for part in file_path.parts)
 
 
 def _skipped_dir(name: str) -> bool:
