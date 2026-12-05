@@ -17,6 +17,9 @@ from dryer.shape import K
 
 _WHITESPACE = set(" \t\n\r,")
 _TERMINATORS = set("()[]{}\";'@^`~\\,#:")
+# Inside a symbol or keyword the Clojure reader keeps going past `'`, `#` and
+# `:`: they only start a form, they do not end a token (`state'`, `x#`, `a:b`).
+_TOKEN_TERMINATORS = _TERMINATORS - set("'#:")
 _COLLECTIONS = {"(": (")", "list"), "[": ("]", "vector"), "{": ("}", "map")}
 _WRAPPERS = {"'": "quote", "@": "deref", "`": "syntax-quote"}
 _ATOMS = set("\"\\:")
@@ -120,7 +123,7 @@ class Reader:
         line = self.line
         while not self.eof():
             ch = self.peek()
-            if ch in _WHITESPACE or ch in _TERMINATORS:
+            if ch in _WHITESPACE or ch in _TOKEN_TERMINATORS:
                 break
             self.get()
         if self.i == start:
