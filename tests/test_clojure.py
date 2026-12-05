@@ -347,3 +347,30 @@ def test_node_count_and_keyword_printing():
     assert repr(K("symbol")) == ":symbol"
     assert node_count(K("symbol")) == 1
     assert node_count([K("list"), K("symbol"), K("literal")]) == 4
+
+
+def test_a_quote_mark_inside_a_symbol_does_not_end_it():
+    forms, warning = read_source("(let [state' (inc x)] (f state' x''))\n")
+    assert warning is None
+    assert [type(form).__name__ for form in forms] == ["Coll"]
+
+
+def test_a_hash_or_colon_inside_a_symbol_does_not_end_it():
+    for source in ("(let [x# 1] x#)\n", "(f a:b)\n", "(f clojure.core/a:b)\n"):
+        forms, warning = read_source(source)
+        assert warning is None, source
+        assert len(forms) == 1, source
+
+
+def test_a_quote_at_the_start_of_a_token_is_still_a_quote():
+    forms, warning = read_source("'x'\n")
+    assert warning is None
+    assert [item.name for item in forms[0].items] == ["quote", "x'"]
+
+
+def test_forms_after_a_primed_symbol_are_still_read():
+    forms, warning = read_source(
+        "(defn a [x] (inc x))\n(defn b [x] (let [y' (inc x)] y'))\n(defn c [x] (dec x))\n"
+    )
+    assert warning is None
+    assert len(forms) == 3
