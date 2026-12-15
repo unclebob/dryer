@@ -98,6 +98,26 @@ DUPLICATE score=0.89
    :right-nodes 166}]}
 ```
 
+### Native Windows
+Use Python 3.11 or newer. From the cloned repository in PowerShell:
+
+```powershell
+.\dryer.cmd --help
+.\dryer.cmd src
+```
+
+The launcher creates a local virtual environment if needed and forwards arguments.
+Until [the parser compatibility fix](https://github.com/unclebob/dryer/pull/36)
+lands, a fresh install selecting tree-sitter-language-pack 2.x can show help
+but fail on the first scan. To bootstrap a fresh checkout with the version
+tested on Windows, run these commands before the launcher:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e . "tree-sitter-language-pack==1.29.0"
+.\dryer.cmd src
+```
+
 ## What each language compares
 
 | Language | Candidate | Left out |
