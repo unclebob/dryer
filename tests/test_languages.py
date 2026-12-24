@@ -641,3 +641,43 @@ def test_a_deep_expression_is_read():
     entries, warning = entries_in_source("clojure", f"(defn place [] {nested})\n", "app.clj", "app.clj")
     assert warning is None
     assert entries
+
+
+def test_renamed_prototype_methods_match():
+    left = forms(
+        "typescript",
+        """\
+Left.prototype.alpha = function(xs) {
+  const ys = filter(xs, odd);
+  return map(ys, inc);
+};
+""",
+        "left.ts",
+    )
+    right = forms(
+        "typescript",
+        """\
+Right.prototype.beta = function(items) {
+  const kept = filter(items, even);
+  return map(kept, dec);
+};
+""",
+        "right.ts",
+    )
+    found = find_duplicates(left + right, threshold=0.99)
+    assert [(item.left.file, item.right.file) for item in found] == [("left.ts", "right.ts")]
+
+
+def test_only_a_top_level_prototype_assignment_is_a_method():
+    source = """\
+Box.prototype.open = function() {
+  return function() { return 1; };
+};
+Box.prototype.size = 3;
+Box.helper = function() { return 1; };
+helper = function() { return 1; };
+function install(Lid) {
+  Lid.prototype.lift = function() { return 1; };
+}
+"""
+    assert spans("typescript", source, "box.ts") == [(1, 3), (7, 9)]

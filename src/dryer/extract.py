@@ -109,9 +109,25 @@ def _keep_typescript_function(node) -> bool:
     return _has(node, "statement_block") and not _inside(node, _TS_FUNCTION)
 
 
-def _typescript_parent(node):
+def _prototype_assignment(data: bytes, node) -> bool:
+    """`Box.prototype.open = function`, the method form before classes."""
+
+    if node.type != "assignment_expression":
+        return False
+    target = node.child_by_field_name("left")
+    if target.type != "member_expression":
+        return False
+    owner = target.child_by_field_name("object")
+    if owner.type != "member_expression":
+        return False
+    return node_text(data, owner.child_by_field_name("property")) == "prototype"
+
+
+def _typescript_parent(data: bytes, node):
     parent = node.parent
-    if parent is None or parent.type not in _DEFINITION_PARENTS:
+    if parent is None:
+        return None
+    if parent.type not in _DEFINITION_PARENTS and not _prototype_assignment(data, parent):
         return None
     if _inside(parent, _TS_FUNCTION):
         return None
@@ -125,7 +141,7 @@ def _typescript_nodes(data: bytes, root) -> list:
             if _keep_typescript_function(node):
                 found.append(node)
         elif node.type in {"arrow_function", "function_expression"}:
-            parent = _typescript_parent(node)
+            parent = _typescript_parent(data, node)
             if parent is not None:
                 found.append(parent)
     return found
