@@ -105,7 +105,7 @@ DUPLICATE score=0.89
 | Clojure | every top-level form except `ns` | reader-conditional branches other than `:clj` |
 | Java | methods with a body | constructors, abstract methods, methods inside anonymous or local classes |
 | Go | functions and methods with a body | function literals stay inside the enclosing function |
-| TypeScript | functions, methods, and top-level arrow functions | callbacks nested inside another function |
+| TypeScript | functions, methods, top-level arrow functions, and `Box.prototype.open = function` | callbacks nested inside another function |
 | Rust | functions and methods with a body | functions inside `mod tests`, and closures |
 | Python | functions and methods | functions nested inside another function |
 | Swift | functions and methods with a body, computed properties, and file-level closures | initializers, subscripts, protocol requirements, and closures or functions nested inside another form |
