@@ -1,14 +1,14 @@
 [project]
 name = "dryer"
 version = "0.1.0"
-description = "Structural duplicate finder for Clojure, Java, Go, TypeScript, Rust, Python, and Swift."
+description = "Structural duplicate finder for Clojure, Java, Go, TypeScript, Rust, Python, Swift, and R."
 readme = "README.md"
 license = { file = "LICENSE" }
 classifiers = ["License :: OSI Approved :: Zero-Clause BSD (0BSD)"]
 requires-python = ">=3.11"
 dependencies = [
     "tree-sitter>=0.24",
-    "tree-sitter-language-pack>=0.7",
+    "tree-sitter-language-pack>=1,<2",
 ]
 
 [project.scripts]

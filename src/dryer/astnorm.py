@@ -5,10 +5,15 @@ type constructed by `new`. Local names, field names, type names in argument
 position, and literals become generic markers. Two functions that call the
 same operations in the same shape therefore share a fingerprint set even when
 their locals differ.
+
+Some tokens mean one thing in R and another elsewhere: `<-` is a Go channel
+operator and `->` a Java lambda arrow. Those are kept only for the language
+that names them, so adding a language never changes another one's score.
 """
 
 from __future__ import annotations
 
+from dryer import rnorm
 from dryer.shape import K
 from dryer.treesitter import node_text
 
@@ -19,6 +24,7 @@ _SKIP = {
     "documentation_comment",
     "doc_comment",
     "multiline_comment",
+    "comma",
 }
 
 _IDENTIFIERS = {
@@ -68,6 +74,10 @@ _LITERALS = {
     "multi_line_string_literal",
     "nil_literal",
     "real_literal",
+    "na",
+    "nan",
+    "inf",
+    "complex",
 }
 
 _OPERATORS = {
@@ -121,6 +131,8 @@ _OPERATORS = {
     "..<",
 }
 
+_LANGUAGE_OPERATORS = {"r": rnorm.OPERATORS}
+
 _CALLS = {
     "call",
     "call_expression",
@@ -136,35 +148,64 @@ _ATTRIBUTES = {
     "field_access",
     "field_expression",
     "navigation_expression",
+    "extract_operator",
 }
 
-# The spelling is the structure: Swift spells >= as custom_operator, and an
-# argument label is part of the call name. A trailing closure's label is an
+# The spelling is the structure: Swift spells >= as custom_operator, R spells
+# %>% and %in% as special, and an argument label is part of the call name. A trailing closure's label is an
 # identifier placed directly on the call_suffix, not a value_argument_label.
-_TEXT_SYMBOLS = {"custom_operator", "value_argument_label"}
+_TEXT_SYMBOLS = {"custom_operator", "value_argument_label", "special"}
 _INTERPOLATED = {"interpolation", "interpolated_expression"}
 
 _SCOPED = {
     "scoped_identifier",
     "scoped_type_identifier",
+    "namespace_operator",
 }
 
 _ARG_LISTS = {"argument_list", "arguments", "call_suffix"}
 _TYPE_ARGS = {"type_arguments", "type_parameters"}
 
 _DATA: bytes = b""
+_SPELLING: dict[str, str] = {}
+_IS_R = False
 
 
-def normalize(node, data: bytes):
+def normalize(node, data: bytes, language: str | None = None):
     """Normalized tree for `node`, or None when the node is only punctuation."""
 
-    global _DATA
+    global _DATA, _SPELLING, _IS_R
+    _IS_R = language == "r"
     _DATA = data
+    _SPELLING = _LANGUAGE_OPERATORS.get(language, {})
     return _normalize(node)
 
 
 def _text(node) -> str:
     return node_text(_DATA, node)
+
+
+def _name(node) -> list:
+    """A name that stays. R writes one name several ways."""
+
+    text = _text(node)
+    return [K("symbol"), rnorm.plain_name(text) if _IS_R else text]
+
+
+def _is_name(node) -> bool:
+    """R may name what it calls with a string: "f"(x) is f(x)."""
+
+    return node.type in _IDENTIFIERS or (_IS_R and node.type == "string")
+
+
+def _named(node) -> list:
+    if _IS_R:
+        return rnorm.without_comments(node.named_children)
+    return node.named_children
+
+
+def _kind(node):
+    return K(rnorm.kind(node) if _IS_R else node.type)
 
 
 _PENDING = object()
@@ -178,7 +219,7 @@ def _is_literal(node) -> bool:
 
 def _named_before_args(node):
     incoming = []
-    for child in node.named_children:
+    for child in _named(node):
         if child.type in _ARG_LISTS:
             return incoming, child
         incoming.append(child)
@@ -192,15 +233,17 @@ def _without_type_args(nodes):
 
 
 def _callee_leaf(node):
-    if node.type in _IDENTIFIERS:
-        return [K("symbol"), _text(node)]
+    if _is_name(node):
+        return _name(node)
     return _PENDING
 
 
 def _named_leaf(node, head: bool):
+    if _IS_R and rnorm.is_dots(node, _text(node)):
+        return [K("dots")]
     if node.type in _IDENTIFIERS:
         if head:
-            return [K("symbol"), _text(node)]
+            return _name(node)
         return K("symbol")
     if _is_literal(node):
         return K("literal")
@@ -221,6 +264,8 @@ def _try_leaf(node, mode: str, head: bool):
         return _PENDING
     if node.type in _SKIP:
         return None
+    if node.type in _SPELLING:
+        return [K("symbol"), _SPELLING[node.type]]
     if node.type in _OPERATORS:
         return [K("symbol"), node.type]
     if node.type in _TEXT_SYMBOLS or _trailing_label(node):
@@ -256,7 +301,7 @@ def _member_name(node):
 
 
 def _attr_ends(node):
-    named = list(node.named_children)
+    named = list(_named(node))
     if not named:
         return [], None
     *objects, name = named
@@ -280,7 +325,7 @@ def _attr_jobs(node, head: bool):
 def _path_jobs(node):
     jobs = []
     for child in node.named_children:
-        if child.type in _IDENTIFIERS:
+        if _is_name(child):
             continue
         if child.type in _SCOPED or child.type == "generic_type":
             jobs.append((child, "path", False))
@@ -297,13 +342,21 @@ def _callee_jobs(node):
     return [(node, "norm", True)]
 
 
+def _unwrapped(head: bool) -> tuple[str, bool]:
+    """How to read the inside of parentheses. R calls (a::b)(x) as a::b(x)."""
+
+    if head and _IS_R:
+        return "callee", head
+    return "norm", head
+
+
 def _jobs(node, mode: str, head: bool):
     if mode == "callee":
         return _callee_jobs(node)
     if mode == "path":
         return _path_jobs(node)
-    if node.type == "parenthesized_expression" and len(node.named_children) == 1:
-        return [(node.named_children[0], "norm", head)]
+    if node.type == "parenthesized_expression" and len(_named(node)) == 1:
+        return [(_named(node)[0], *_unwrapped(head))]
     if node.type in _CALLS:
         return _call_jobs(node)
     if node.type in _ATTRIBUTES:
@@ -315,9 +368,7 @@ def _name_value(name, head: bool, cache):
     """Keep a member's spelling when it is the thing being called."""
 
     if name.type in _IDENTIFIERS:
-        if head:
-            return [K("symbol"), _text(name)]
-        return K("symbol")
+        return _named_leaf(name, head)
     if head:
         return cache[(id(name), "callee", False)]
     return cache[(id(name), "norm", False)]
@@ -349,7 +400,7 @@ def _assemble_attr(node, head: bool, cache):
     objects, name = _attr_ends(node)
     if name is None:
         return [K(node.type)]
-    parts = [K(node.type)]
+    parts = [_kind(node)]
     for obj in objects:
         norm = cache[(id(obj), "norm", False)]
         if norm is not None:
@@ -363,10 +414,10 @@ def _assemble_attr(node, head: bool, cache):
 def _assemble_path(node, cache):
     """A callee path keeps each name in the path. Type arguments stay structural."""
 
-    parts = [K(node.type)]
+    parts = [_kind(node)]
     for child in node.named_children:
-        if child.type in _IDENTIFIERS:
-            parts.append([K("symbol"), _text(child)])
+        if _is_name(child):
+            parts.append(_name(child))
         elif child.type in _SCOPED or child.type == "generic_type":
             parts.append(cache[(id(child), "path", False)])
         else:
@@ -385,6 +436,9 @@ def _callee_value(node, cache):
 
 
 def _assemble_children(node, cache):
+    if _IS_R:
+        pairs = [(child, cache[(id(child), "norm", False)]) for child in node.children]
+        return [_kind(node), *rnorm.arrange(node, pairs)]
     children = []
     for child in node.children:
         norm = cache[(id(child), "norm", False)]
@@ -398,9 +452,9 @@ def _assemble(node, mode: str, head: bool, cache):
         return _callee_value(node, cache)
     if mode == "path":
         return _assemble_path(node, cache)
-    if node.type == "parenthesized_expression" and len(node.named_children) == 1:
-        child = node.named_children[0]
-        return cache[(id(child), "norm", head)]
+    if node.type == "parenthesized_expression" and len(_named(node)) == 1:
+        child = _named(node)[0]
+        return cache[(id(child), *_unwrapped(head))]
     if node.type in _CALLS:
         return _assemble_call(node, cache)
     if node.type in _ATTRIBUTES:

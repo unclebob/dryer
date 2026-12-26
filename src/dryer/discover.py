@@ -1,7 +1,9 @@
 """Find source files and decide which language each one is written in.
 
 The extensions and the skipped directories match crapper and mutator, with
-`.cljd` added because dry4clj reads it and `.swift` added for Swift.
+`.cljd` added because dry4clj reads it, `.swift` added for Swift, and `.R`
+and `.r` added for R. An R package keeps its library snapshot in `renv` or
+`packrat`; those are skipped the way `vendor` is.
 """
 
 import os
@@ -22,6 +24,8 @@ EXTENSIONS = {
     ".rs": "rust",
     ".py": "python",
     ".swift": "swift",
+    ".R": "r",
+    ".r": "r",
 }
 
 SKIP_DIRS = {
@@ -33,6 +37,8 @@ SKIP_DIRS = {
     "venv",
     "node_modules",
     "vendor",
+    "renv",
+    "packrat",
     "target",
     "dist",
     "build",
@@ -46,7 +52,8 @@ SKIP_DIRS = {
 
 TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "Tests"}
 
-# One suffix list. Swift packages name XCTest files *Tests.swift.
+# One suffix list. Swift packages name XCTest files *Tests.swift. testthat
+# names R test files test-*.R or test_*.R, matched by prefix below.
 _TEST_SUFFIXES = (
     "_test.go",
     "_test.clj",
@@ -75,12 +82,22 @@ def language_of(path: str | Path) -> str | None:
     return EXTENSIONS.get(file_path.suffix)
 
 
+def _r_test(file_path: Path) -> bool:
+    """testthat runs `test-name.R` and `test_name.R`. A package's `R/` holds no tests."""
+
+    if language_of(file_path) != "r" or file_path.parent.name == "R":
+        return False
+    return file_path.name.startswith(("test-", "test_"))
+
+
 def is_test_file(path: str | Path) -> bool:
     file_path = Path(path)
     name = file_path.name
     if name == "conftest.py" or name.endswith(_TEST_SUFFIXES):
         return True
     if name.startswith("test_") and name.endswith(".py"):
+        return True
+    if _r_test(file_path):
         return True
     return any(part in TEST_DIRS for part in file_path.parts)
 

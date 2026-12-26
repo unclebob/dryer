@@ -1,8 +1,8 @@
 # dryer
 
-dryer finds candidate duplicate code in Clojure, Java, Go, TypeScript, Rust, Python, and Swift. One run detects the language of each source file, normalizes that language's forms, and reports pairs whose structure is close enough to review.
+dryer finds candidate duplicate code in Clojure, Java, Go, TypeScript, Rust, Python, Swift, and R. One run detects the language of each source file, normalizes that language's forms, and reports pairs whose structure is close enough to review.
 
-Clojure follows [dry4clj](https://github.com/unclebob/dry4clj). Java, Go, TypeScript, Rust, and Python use the same idea on the functions and methods [crapper](https://github.com/unclebob/crapper) and [mutator](https://github.com/unclebob/mutator) already treat as one unit. Swift uses that same unit. A form is only compared with forms written in the same language.
+Clojure follows [dry4clj](https://github.com/unclebob/dry4clj). Java, Go, TypeScript, Rust, and Python use the same idea on the functions and methods [crapper](https://github.com/unclebob/crapper) and [mutator](https://github.com/unclebob/mutator) already treat as one unit. Swift uses that same unit, and so does R. A form is only compared with forms written in the same language.
 
 The score is Jaccard similarity of structural fingerprints:
 
@@ -43,6 +43,13 @@ def beta(items):
 func alpha(xs: [Int]) -> [Int] {
     let ys = filter(xs, odd)
     return map(ys, inc)
+}
+```
+
+```r
+alpha <- function(xs) {
+  ys <- filter(xs, odd)
+  map(ys, inc)
 }
 ```
 
@@ -109,8 +116,15 @@ DUPLICATE score=0.89
 | Rust | functions and methods with a body | functions inside `mod tests`, and closures |
 | Python | functions and methods | functions nested inside another function |
 | Swift | functions and methods with a body, computed properties, and file-level closures | initializers, subscripts, protocol requirements, and closures or functions nested inside another form |
+| R | every function not written inside another function: bound with `<-` or `=`, an R6 or list method, or passed to a call such as `setMethod` | functions nested inside another function, and files under `renv`, `packrat`, or `tests`, or named `test-*.R` or `test_*.R` outside a package's `R/` |
 
 A Swift computed property includes a SwiftUI `body`. A method on a struct, class, actor, enum, or extension is a candidate, and so is a deinit and a protocol method that has a default body. A protocol requirement does not. A closure written inside a function stays in that function. A closure bound with `let` or `var` at file scope is its own candidate, as a top-level arrow function is in TypeScript. Argument labels stay, including the label of a trailing closure, because in Swift they are part of the call. `>=`, `!=`, `...`, and `..<` stay. Locals, field names, and literals, including `nil`, do not. An interpolated string keeps the interpolation.
+
+For R, the rule is R's own syntax tree. What R's parser reads as the same code scores the same: `x <- 1`, `x = 1`, and `1 -> x`; `**` and `^`; `\(x)` and `function(x)`; `foo(x)`, `` `foo`(x) ``, and `"foo"(x)`; `list(a = 1)` and `list("a" = 1)`. A comment or an extra pair of parentheses changes nothing. What R keeps apart stays apart: `x[i, ]`, `x[, i]`, and `x[i]`; `x$a` and `x@a`; `a::b` and `a:::b`; `<-` and `<<-`. A pipe stays a pipe, although R rewrites `x |> f()` to `f(x)`.
+
+A method called through `$` or `@` keeps its name, as `self$store$get(x)` does, and a field read through them does not. A namespaced call keeps the package and the function. `%in%`, `%>%`, `|>`, `~`, and `:` stay. `NA`, `NULL`, `Inf`, `NaN`, `TRUE`, and numbers are literals. Argument names drop out, as Python keyword names do, and `...` stays. A method written inside another function stays in that function, so a function that builds methods is one form.
+
+A line R cannot read is reported on stderr, and the forms around it are still compared. dryer does not validate R: the grammar lets through some code R refuses, such as `a < b < c`.
 
 Clojure reader conditionals keep the `:clj` branch, as dry4clj does. Syntax-quote is kept as a `syntax-quote` form rather than expanded.
 

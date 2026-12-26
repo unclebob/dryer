@@ -5,6 +5,9 @@ languages compare the functions and methods crapper scores: bodies, not
 signatures alone, and not callbacks nested inside another function. Rust
 functions inside `mod tests` are test code and are skipped. Swift also
 compares computed properties, a closure bound at file scope, and deinit.
+R compares every function not written inside another function: one bound with
+`<-` or `=`, an R6 or list method bound by a named argument, and one passed to
+a call such as `setMethod`.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from dryer.astnorm import normalize
 from dryer.clojure_read import is_candidate_form, max_line, normalize as normalize_clj
 from dryer.clojure_read import read_source
 from dryer.model import Entry
+from dryer.rnorm import syntax_problem
 from dryer.shape import fingerprints, node_count
 from dryer.treesitter import child_of_type, descendants, end_line, node_text, parse, start_line
 
@@ -164,6 +168,30 @@ def _swift_nodes(data: bytes, root) -> list:
     return found
 
 
+# The binding is part of the form, as a TypeScript variable_declarator is: the
+# span starts at the name, and `f <- function` and `f = function` compare alike.
+_R_ASSIGN = {"<-", "=", "<<-", "->", "->>"}
+
+
+def _r_binding(node):
+    parent = node.parent
+    if parent is None:
+        return node
+    if parent.type == "argument":
+        return parent
+    if parent.type == "binary_operator" and _has(parent, *_R_ASSIGN):
+        return parent
+    return node
+
+
+def _r_nodes(data: bytes, root) -> list:
+    found = []
+    for node in descendants(root):
+        if node.type == "function_definition" and not _inside(node, {"function_definition"}):
+            found.append(_r_binding(node))
+    return found
+
+
 def _rust_nodes(data: bytes, root) -> list:
     found = []
     for node in descendants(root):
@@ -184,16 +212,19 @@ _PICKERS = {
     "typescript": (_grammar, _typescript_nodes),
     "rust": ("rust", _rust_nodes),
     "swift": ("swift", _swift_nodes),
+    "r": ("r", _r_nodes),
 }
 
 
-def _tree_entries(language: str, source: str, path: str, file: str) -> list[Entry]:
+def _tree_entries(
+    language: str, source: str, path: str, file: str
+) -> tuple[list[Entry], str | None]:
     grammar_or_name, pick = _PICKERS[language]
     grammar = grammar_or_name(path) if callable(grammar_or_name) else grammar_or_name
     data, tree = parse(source, grammar)
     entries = []
     for node in pick(data, tree.root_node):
-        normalized = normalize(node, data)
+        normalized = normalize(node, data, language)
         if normalized is None:
             continue
         entries.append(
@@ -206,7 +237,8 @@ def _tree_entries(language: str, source: str, path: str, file: str) -> list[Entr
                 fingerprints=fingerprints(normalized),
             )
         )
-    return entries
+    warning = syntax_problem(tree.root_node, data) if language == "r" else None
+    return entries, warning
 
 
 def _clojure_entries(source: str, file: str) -> tuple[list[Entry], str | None]:
@@ -234,4 +266,4 @@ def entries_in_source(language: str, source: str, path: str, file: str) -> tuple
         return _clojure_entries(source, file)
     if language not in _PICKERS:
         return [], None
-    return _tree_entries(language, source, path, file), None
+    return _tree_entries(language, source, path, file)
