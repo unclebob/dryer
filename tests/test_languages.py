@@ -138,6 +138,18 @@ func beta(items: [Int]) -> [Int] {
     return map(kept, dec)
 }
 """,
+        "left.R": """\
+alpha <- function(xs) {
+  ys <- filter(xs, odd)
+  map(ys, inc)
+}
+""",
+        "right.R": """\
+beta <- function(items) {
+  kept <- filter(items, even)
+  map(kept, dec)
+}
+""",
     }
     for name, source in samples.items():
         write_source(tmp_path, name, source)
@@ -145,7 +157,7 @@ func beta(items: [Int]) -> [Int] {
     by_language = {}
     for item in found:
         by_language.setdefault(item.language, []).append(item)
-    assert set(by_language) == {"java", "go", "python", "typescript", "rust", "swift"}
+    assert set(by_language) == {"java", "go", "python", "typescript", "rust", "swift", "r"}
     assert [(item.left.file, item.right.file) for item in by_language["typescript"]] == [
         ("left.ts", "right.ts"),
         ("left.tsx", "right.tsx"),
